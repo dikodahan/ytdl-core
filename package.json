@@ -26,7 +26,7 @@
     "Pawel Rucinski (https://github.com/Roki100)",
     "Alexander Paolini (https://github.com/Million900o)"
   ],
-  "packageManager": "pnpm@12.11.1",
+  "packageManager": "pnpm@12.22.0",
   "main": "./lib/compat/ytdl-core.js",
   "types": "./lib/compat/ytdl-core.d.ts",
   "exports": {
@@ -73,7 +73,7 @@
     "http-cookie-agent": "^8.0.0",
     "m3u8stream": "^0.8.6",
     "tough-cookie": "^6.0.2",
-    "undici": "^8.11.2"
+    "undici": "^8.12.4"
   },
   "optionalDependencies": {
     "cycletls": "^2.0.5"
