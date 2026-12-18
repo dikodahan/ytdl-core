@@ -7,8 +7,8 @@ export declare class FamelackIE extends InfoExtractor {
     static IE_DESC: string;
     static readonly _VALID_URL: RegExp;
     static getInfo(): ExtractorInfo;
+    static suitable(url: string): boolean;
     static listUrlSupported(url: string): boolean;
-    private parseUrl;
     extract(url: string): Promise<InfoDict>;
     listVideos(url: string, options?: ListVideosOptions): Promise<VideoListResult>;
     listCategories(url?: string, options?: {

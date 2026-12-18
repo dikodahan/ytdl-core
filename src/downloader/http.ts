@@ -55,6 +55,34 @@ export function downloadFormat(
   return stream;
 }
 
+const MAX_RETRY_ATTEMPTS = 3;
+
+function isRetryableStatus(statusCode: number): boolean {
+  return statusCode === 429 || (statusCode >= 500 && statusCode < 600);
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function requestWithRetry(
+  url: string,
+  reqOpts: Parameters<typeof undiciRequest>[1],
+  stream: PassThrough,
+) {
+  let attempt = 0;
+  while (true) {
+    const res = await undiciRequest(url, reqOpts);
+    if (!isRetryableStatus(res.statusCode) || attempt >= MAX_RETRY_ATTEMPTS || stream.destroyed) {
+      return res;
+    }
+    await res.body.dump().catch(() => undefined);
+    attempt += 1;
+    stream.emit("retry", { attempt, statusCode: res.statusCode, reason: `HTTP ${res.statusCode}` });
+    await delay(1000 * attempt);
+  }
+}
+
 async function downloadHttp(
   url: string,
   stream: PassThrough,
@@ -84,11 +112,15 @@ async function downloadHttp(
 
       while (start <= total && !stream.destroyed) {
         if (end > total) end = total;
-        const res = await undiciRequest(url, {
-          method: "GET",
-          headers: { ...headers, Range: `bytes=${start}-${end}` },
-          dispatcher: params.agent?.dispatcher,
-        });
+        const res = await requestWithRetry(
+          url,
+          {
+            method: "GET",
+            headers: { ...headers, Range: `bytes=${start}-${end}` },
+            dispatcher: params.agent?.dispatcher,
+          },
+          stream,
+        );
         if (res.statusCode >= 400 && res.statusCode !== 206) {
           throw new Error(`HTTP ${res.statusCode} downloading media`);
         }
@@ -107,11 +139,15 @@ async function downloadHttp(
       if (options.range?.start != null || options.range?.end != null) {
         headers.Range = `bytes=${options.range.start || 0}-${options.range.end ?? ""}`;
       }
-      const res = await undiciRequest(url, {
-        method: "GET",
-        headers,
-        dispatcher: params.agent?.dispatcher,
-      });
+      const res = await requestWithRetry(
+        url,
+        {
+          method: "GET",
+          headers,
+          dispatcher: params.agent?.dispatcher,
+        },
+        stream,
+      );
       if (res.statusCode >= 400) {
         throw new Error(`HTTP ${res.statusCode} downloading media`);
       }

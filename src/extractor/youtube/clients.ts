@@ -185,6 +185,18 @@ export const INNERTUBE_CLIENTS: Record<string, InnertubeClient> = {
     REQUIRE_AUTH: true,
     SUPPORTS_COOKIES: true,
   },
+  web_music: {
+    INNERTUBE_CONTEXT: {
+      client: {
+        clientName: "WEB_REMIX",
+        clientVersion: "1.20260708.01.00",
+      },
+    },
+    INNERTUBE_CONTEXT_CLIENT_NAME: 67,
+    INNERTUBE_HOST: "music.youtube.com",
+    SUPPORTS_COOKIES: false,
+    ...WEB_PO_TOKEN_POLICIES,
+  },
 };
 
 for (const [, ytcfg] of Object.entries(INNERTUBE_CLIENTS)) {
@@ -202,7 +214,7 @@ for (const [, ytcfg] of Object.entries(INNERTUBE_CLIENTS)) {
 }
 
 /** Clients that tend to return progressive muxed URLs VLC can open directly */
-export const DEFAULT_CLIENTS = ["mweb", "android"] as const;
+export const DEFAULT_CLIENTS = ["mweb", "android", "web_music"] as const;
 export const DEFAULT_JSLESS_CLIENTS = ["android"] as const;
 export const DEFAULT_AUTHED_CLIENTS = ["tv_downgraded", "mweb"] as const;
 export const DEFAULT_PREMIUM_CLIENTS = ["tv_downgraded", "web_creator"] as const;

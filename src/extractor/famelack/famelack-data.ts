@@ -3,9 +3,10 @@ import type { VideoListEntry } from "../../core/video-list";
 import type { RequestClient } from "../../networking/request";
 
 export const FAMELACK_DATA_ROOT =
-  "https://raw.githubusercontent.com/famelack/famelack-data/main/tv/raw";
+  "https://data.famelack.com/tv";
 
 export const FAMELACK_TV_CATEGORIES = [
+  "all",
   "animation",
   "auto",
   "business",
@@ -18,7 +19,6 @@ export const FAMELACK_TV_CATEGORIES = [
   "entertainment",
   "family",
   "general",
-  "interactive",
   "kids",
   "legislative",
   "lifestyle",
@@ -26,7 +26,6 @@ export const FAMELACK_TV_CATEGORIES = [
   "music",
   "news",
   "outdoor",
-  "public",
   "relax",
   "religious",
   "science",
@@ -66,19 +65,47 @@ export interface FamelackCountryMeta {
   channelCount?: number;
 }
 
-const metadataCache = new Map<string, Record<string, FamelackCountryMeta>>();
-const channelListCache = new Map<string, RawFamelackChannel[]>();
+type Cached<T> = { value: T; expiresAt: number };
+
+const CATALOG_TTL_MS = 5 * 60 * 1000;
+const metadataCache = new WeakMap<RequestClient, Cached<Record<string, FamelackCountryMeta>>>();
+const channelListCache = new WeakMap<RequestClient, Map<string, Cached<FamelackChannel[]>>>();
+
+export function normalizeFamelackScope(scope: string): string {
+  const normalized = scope.trim().toLowerCase();
+  if (!/^[a-z0-9+-]+$/.test(normalized)) {
+    throw new Error("famelack: invalid country or category scope");
+  }
+  if (normalized === "gb") return "uk";
+  if (normalized === "all-channels") return "all";
+  return normalized;
+}
+
+function record(value: unknown, context: string): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error(`famelack: invalid ${context}: expected an object`);
+  }
+  return value as Record<string, unknown>;
+}
+
+function strings(value: unknown, context: string): string[] {
+  if (value == null) return [];
+  if (!Array.isArray(value) || value.some(item => typeof item !== "string")) {
+    throw new Error(`famelack: invalid ${context}: expected a string array`);
+  }
+  return value.filter(item => item.length > 0);
+}
 
 export function isCountryScope(scope: string): boolean {
   return /^[a-z]{2}$/i.test(scope);
 }
 
 export function channelPageUrl(scope: string, nanoid: string): string {
-  return `https://famelack.com/tv/${scope.toLowerCase()}/${nanoid}`;
+  return `https://famelack.com/tv/${normalizeFamelackScope(scope)}/${encodeURIComponent(nanoid)}`;
 }
 
 export function listingPageUrl(scope: string): string {
-  return `https://famelack.com/tv/${scope.toLowerCase()}`;
+  return `https://famelack.com/tv/${normalizeFamelackScope(scope)}`;
 }
 
 function titleCaseSlug(slug: string): string {
@@ -89,17 +116,20 @@ function titleCaseSlug(slug: string): string {
     .join(" ");
 }
 
-export function normalizeChannel(raw: RawFamelackChannel): FamelackChannel {
-  const streams = raw.sources?.streams || [];
-  const youtube = raw.sources?.youtube || [];
+export function normalizeChannel(value: unknown): FamelackChannel {
+  const raw = record(value, "channel");
+  if (typeof raw.nanoid !== "string" || !/^[A-Za-z0-9_-]+$/.test(raw.nanoid)) {
+    throw new Error("famelack: invalid channel nanoid");
+  }
+  const sources = raw.sources == null ? {} : record(raw.sources, `sources for ${raw.nanoid}`);
   return {
     nanoid: raw.nanoid,
-    name: raw.name?.trim() || "[Unnamed]",
-    country: raw.country?.toLowerCase() || null,
-    languages: Array.isArray(raw.languages) ? raw.languages.filter(Boolean) : [],
-    streamUrls: streams.filter(Boolean),
-    youtubeUrls: youtube.filter(Boolean),
-    isGeoBlocked: Boolean(raw.isGeoBlocked),
+    name: typeof raw.name === "string" ? raw.name.trim() || "[Unnamed]" : "[Unnamed]",
+    country: typeof raw.country === "string" ? raw.country.toLowerCase() : null,
+    languages: strings(raw.languages, `languages for ${raw.nanoid}`),
+    streamUrls: strings(sources.streams, `streams for ${raw.nanoid}`),
+    youtubeUrls: strings(sources.youtube, `YouTube sources for ${raw.nanoid}`),
+    isGeoBlocked: raw.isGeoBlocked === true,
   };
 }
 
@@ -126,43 +156,59 @@ export function youtubeWatchUrls(channel: FamelackChannel): string[] {
 export async function fetchCountriesMetadata(
   request: RequestClient,
 ): Promise<Record<string, FamelackCountryMeta>> {
-  const cached = metadataCache.get("tv");
-  if (cached) return cached;
+  const cached = metadataCache.get(request);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
 
-  const data = await request.json<Record<string, FamelackCountryMeta>>(
-    `${FAMELACK_DATA_ROOT}/countries_metadata.json`,
+  const data = record(
+    await request.json<unknown>(`${FAMELACK_DATA_ROOT}/countries_metadata.json`),
+    "country metadata",
   );
-  metadataCache.set("tv", data);
-  return data;
-}
-
-async function fetchChannelList(
-  request: RequestClient,
-  kind: "countries" | "categories",
-  scope: string,
-): Promise<RawFamelackChannel[]> {
-  const key = `${kind}:${scope.toLowerCase()}`;
-  const cached = channelListCache.get(key);
-  if (cached) return cached;
-
-  const data = await request.json<RawFamelackChannel[]>(
-    `${FAMELACK_DATA_ROOT}/${kind}/${scope.toLowerCase()}.json`,
-  );
-  const list = Array.isArray(data) ? data : [];
-  channelListCache.set(key, list);
-  return list;
+  const metadata: Record<string, FamelackCountryMeta> = {};
+  for (const [code, value] of Object.entries(data)) {
+    const meta = record(value, `metadata for ${code}`);
+    if (
+      !/^[A-Za-z]{2}$/.test(code) ||
+      typeof meta.country !== "string" ||
+      (meta.hasChannels != null && typeof meta.hasChannels !== "boolean") ||
+      (meta.channelCount != null &&
+        (typeof meta.channelCount !== "number" || !Number.isFinite(meta.channelCount) || meta.channelCount < 0))
+    ) {
+      throw new Error(`famelack: invalid country metadata for ${code}`);
+    }
+    metadata[code] = {
+      country: meta.country,
+      hasChannels: meta.hasChannels as boolean | undefined,
+      channelCount: meta.channelCount as number | undefined,
+      capital: typeof meta.capital === "string" ? meta.capital : undefined,
+      timeZone: typeof meta.timeZone === "string" ? meta.timeZone : undefined,
+    };
+  }
+  metadataCache.set(request, { value: metadata, expiresAt: Date.now() + CATALOG_TTL_MS });
+  return metadata;
 }
 
 export async function fetchScopeChannels(
   request: RequestClient,
   scope: string,
-): Promise<RawFamelackChannel[]> {
-  const normalized = scope.trim().toLowerCase();
-  if (!normalized) throw new Error("famelack: missing country or category scope");
-  if (isCountryScope(normalized)) {
-    return fetchChannelList(request, "countries", normalized);
+): Promise<FamelackChannel[]> {
+  const normalized = normalizeFamelackScope(scope);
+  const kind = isCountryScope(normalized) ? "countries" : "categories";
+  const key = `${kind}:${normalized}`;
+  let cache = channelListCache.get(request);
+  const cached = cache?.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+
+  const data = await request.json<unknown>(`${FAMELACK_DATA_ROOT}/${kind}/${normalized}.json`);
+  if (!Array.isArray(data)) {
+    throw new Error(`famelack: invalid channel catalog for ${normalized}: expected an array`);
   }
-  return fetchChannelList(request, "categories", normalized);
+  const channels = data.map(normalizeChannel);
+  if (!cache) {
+    cache = new Map();
+    channelListCache.set(request, cache);
+  }
+  cache.set(key, { value: channels, expiresAt: Date.now() + CATALOG_TTL_MS });
+  return channels;
 }
 
 export async function findChannel(
@@ -171,23 +217,19 @@ export async function findChannel(
   nanoid: string,
 ): Promise<FamelackChannel | null> {
   const list = await fetchScopeChannels(request, scope);
-  const raw = list.find(entry => entry.nanoid === nanoid);
-  return raw ? normalizeChannel(raw) : null;
+  return list.find(entry => entry.nanoid === nanoid) ?? null;
 }
 
 export function channelsToListEntries(
-  channels: RawFamelackChannel[],
+  channels: FamelackChannel[],
   scope: string,
 ): VideoListEntry[] {
-  return channels.map(raw => {
-    const channel = normalizeChannel(raw);
-    return {
-      id: channel.nanoid,
-      url: channelPageUrl(scope, channel.nanoid),
-      title: channel.name,
-      display_id: channel.nanoid,
-    };
-  });
+  return channels.map(channel => ({
+    id: channel.nanoid,
+    url: channelPageUrl(scope, channel.nanoid),
+    title: channel.name,
+    display_id: channel.nanoid,
+  }));
 }
 
 export async function buildCountryCategories(
@@ -195,7 +237,7 @@ export async function buildCountryCategories(
 ): Promise<CategoryListEntry[]> {
   const metadata = await fetchCountriesMetadata(request);
   return Object.entries(metadata)
-    .filter(([, meta]) => meta.hasChannels && (meta.channelCount ?? 0) > 0)
+    .filter(([, meta]) => meta.hasChannels ?? (meta.channelCount ?? 0) > 0)
     .map(([code, meta]) => ({
       id: code,
       title: meta.country,

@@ -12,16 +12,22 @@ import {
   isCountryScope,
   listingPageUrl,
   normalizeChannel,
+  normalizeFamelackScope,
   youtubeWatchUrls,
 } from "./famelack-data";
 import { baseInfo, hlsFormat, progressiveFormat } from "../_shared/helpers";
 
 const VALID_URL =
-  /^https?:\/\/(?:www\.)?famelack\.com\/tv(?:\/(?<scope>[a-z]{2}|[a-z0-9+-]+))?(?:\/(?<id>[A-Za-z0-9]+))?\/?(?:[?#]|$)/i;
+  /^https?:\/\/(?:www\.)?famelack\.com(?:\/tv(?:\/(?<scope>[a-z0-9+-]+)(?:\/(?<id>[A-Za-z0-9_-]+))?)?)?\/?(?:[?#].*)?$/i;
 
-const LIST_URL_PATTERNS = [
-  /^https?:\/\/(?:www\.)?famelack\.com\/tv(?:\/(?<scope>[a-z]{2}|[a-z0-9+-]+))?\/?(?:[?#]|$)/i,
-];
+function parseFamelackUrl(url: string): { scope?: string; id?: string } | null {
+  const match = url.match(VALID_URL);
+  if (!match) return null;
+  return {
+    scope: match.groups?.scope ? normalizeFamelackScope(match.groups.scope) : undefined,
+    id: match.groups?.id,
+  };
+}
 
 function streamFormats(channel: ReturnType<typeof normalizeChannel>): Format[] {
   const formats: Format[] = [];
@@ -62,32 +68,27 @@ export class FamelackIE extends InfoExtractor {
   static getInfo(): ExtractorInfo {
     return {
       name: this.IE_NAME,
-      description: `${this.IE_DESC} — HLS / YouTube from famelack-data`,
+      description: `${this.IE_DESC} — HLS / YouTube from data.famelack.com`,
       validUrl: String(this._VALID_URL),
       options: [],
       notes:
-        "Paste a Famelack TV channel URL (`famelack.com/tv/{country|category}/{nanoid}`). Channel data comes from the public famelack-data GitHub repo.",
+        "Paste a Famelack TV channel URL (`famelack.com/tv/{country|category}/{nanoid}`). List countries with listCategories(), then listVideos() on a returned country URL. Catalogs come from data.famelack.com.",
       listSupported: true,
     };
   }
 
-  static listUrlSupported(url: string): boolean {
-    const m = url.match(VALID_URL);
-    if (!m?.groups?.scope) return false;
-    if (m.groups.id) return false;
-    return LIST_URL_PATTERNS.some(re => re.test(url));
+  static suitable(url: string): boolean {
+    const parsed = parseFamelackUrl(url);
+    return !!parsed?.id && parsed.scope !== "countries" && parsed.scope !== "categories";
   }
 
-  private parseUrl(url: string): { scope?: string; id?: string } {
-    const m = url.match(VALID_URL);
-    return {
-      scope: m?.groups?.scope?.toLowerCase(),
-      id: m?.groups?.id,
-    };
+  static listUrlSupported(url: string): boolean {
+    const parsed = parseFamelackUrl(url);
+    return !!parsed?.scope && !parsed.id && parsed.scope !== "countries" && parsed.scope !== "categories";
   }
 
   async extract(url: string): Promise<InfoDict> {
-    const { scope, id } = this.parseUrl(url);
+    const { scope, id } = parseFamelackUrl(url) ?? {};
     if (!scope || !id) {
       throw new Error(`famelack: paste a channel URL like https://famelack.com/tv/us/{nanoid}`);
     }
@@ -122,8 +123,8 @@ export class FamelackIE extends InfoExtractor {
   }
 
   async listVideos(url: string, options: ListVideosOptions = {}): Promise<VideoListResult> {
-    const { scope } = this.parseUrl(url);
-    if (!scope) {
+    const { scope } = parseFamelackUrl(url) ?? {};
+    if (!scope || !FamelackIE.listUrlSupported(url)) {
       throw new Error(`famelack: not a listing URL (use /tv/{country} or /tv/{category})`);
     }
 
@@ -150,11 +151,13 @@ export class FamelackIE extends InfoExtractor {
     url = "https://famelack.com/tv",
     options: { limit?: number } = {},
   ): Promise<CategoryListResult> {
-    const normalized = url.replace(/\/+$/, "") || "https://famelack.com/tv";
-    let entries =
-      normalized.endsWith("/tv") || normalized.includes("/tv/countries")
-        ? await buildCountryCategories(this.request)
-        : buildTvCategoryIndex();
+    const parsed = parseFamelackUrl(url);
+    if (!parsed || parsed.id || (parsed.scope && !["countries", "categories"].includes(parsed.scope))) {
+      throw new Error("famelack: use https://famelack.com/tv for countries or /tv/categories for genres");
+    }
+    const genres = parsed.scope === "categories";
+    const normalized = genres ? "https://famelack.com/tv/categories" : "https://famelack.com/tv";
+    let entries = genres ? buildTvCategoryIndex() : await buildCountryCategories(this.request);
 
     if (options.limit && options.limit > 0) {
       entries = entries.slice(0, options.limit);
@@ -162,7 +165,7 @@ export class FamelackIE extends InfoExtractor {
 
     return {
       extractor: FamelackIE.IE_NAME,
-      webpage_url: normalized.endsWith("/tv") ? "https://famelack.com/tv" : normalized,
+      webpage_url: normalized,
       entries,
     };
   }

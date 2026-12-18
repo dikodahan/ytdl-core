@@ -62,6 +62,46 @@ const ydl = new YoutubeDL({ format: "best" });
 ydl.download(url).pipe(fs.createWriteStream("out.mp4"));
 ```
 
+## Famelack countries and channel IDs
+
+Famelack uses public JSON catalogs at `https://data.famelack.com/tv/`:
+`countries_metadata.json` lists countries, `countries/{code}.json` lists their
+channels, and `categories/{genre}.json` lists genre groups. Channel IDs are the
+catalog's case-sensitive `nanoid` values. The old GitHub catalog URLs are retired.
+
+```js
+const { YoutubeDL } = require("@distube/ytdl-core/core");
+const ydl = new YoutubeDL({ service: "famelack" });
+try {
+  const countries = await ydl.listCategories();
+  const israel = countries.entries.find(country => country.display_id === "il");
+  const channels = await ydl.listVideos(israel.url);
+  console.log(channels.entries.map(channel => ({ id: channel.id, title: channel.title })));
+  const info = await ydl.extractInfo(channels.entries[0].url);
+  console.log(info.formats);
+} finally {
+  await ydl.close();
+}
+```
+
+Use `listCategories("https://famelack.com/tv/categories")` for genres, then
+`listVideos()` on a returned URL such as `https://famelack.com/tv/news`.
+`listVideos(url, { limit: 20 })` limits returned entries; each group is one catalog
+with no pagination. Catalogs are cached for five minutes per `YoutubeDL` client.
+Published stream URLs may be unavailable or geo-blocked; listing does not test
+playback. YouTube-only channels require the YouTube extractor for playback.
+
+The same flow is available over HTTP:
+
+```bash
+curl -s http://127.0.0.1:8787/api/v1/list-categories \
+  -H "Authorization: Bearer ytdl_…" -H "Content-Type: application/json" \
+  -d '{"service":"famelack"}'
+curl -s http://127.0.0.1:8787/api/v1/list \
+  -H "Authorization: Bearer ytdl_…" -H "Content-Type: application/json" \
+  -d '{"service":"famelack","url":"https://famelack.com/tv/il"}'
+```
+
 ## Cloudflare / TLS impersonation
 
 Bot management often scores Undici/OpenSSL JA3 fingerprints. With optional **CycleTLS**:
@@ -116,11 +156,12 @@ Multi-site progress: [docs/site-migration.md](docs/site-migration.md).
 | `GET /api/v1/meta`               | Bearer                  |
 | `POST /api/v1/extract`           | Bearer                  |
 | `POST /api/v1/list`              | Bearer                  |
+| `POST /api/v1/list-categories`   | Bearer                  |
 | `GET/POST /api/v1/tokens`        | localhost **or** Bearer |
 | `POST /api/v1/tokens/:id/revoke` | localhost **or** Bearer |
 | `DELETE /api/v1/tokens/:id`      | localhost **or** Bearer |
 
-Lab helpers `/api/meta` and `/api/extract` stay open for the local UI on loopback. Set `YTDL_API_REQUIRE_AUTH=1` to require Bearer everywhere.
+Lab helpers `/api/meta`, `/api/extract`, `/api/list`, and `/api/list-categories` stay open for the local UI on loopback. Set `YTDL_API_REQUIRE_AUTH=1` to require Bearer everywhere.
 
 Env: `YTDL_WEB_HOST`, `YTDL_WEB_PORT`, `YTDL_DATA_DIR`, `YTDL_API_REQUIRE_AUTH`.
 

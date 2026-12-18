@@ -10,10 +10,10 @@
     "distube",
     "cloudflare"
   ],
-  "version": "5.0.1",
+  "version": "5.2.3",
   "repository": {
     "type": "git",
-    "url": "git://github.com/distubejs/ytdl-core.git"
+    "url": "https://github.com/dikodahan/ytdl-core.git"
   },
   "author": "Skick (https://github.com/skick1234)",
   "contributors": [
@@ -63,7 +63,7 @@
     "typecheck": "tsc --noEmit",
     "generate:extractors": "python3 scripts/generate-remaining-extractors.py",
     "test:extract": "node scripts/smoke-extract.js",
-    "test": "node --test test/extractors/suitable.test.js test/extractors/list.test.js test/extractors/kaltura-ott.test.js test/extractors/kaltura-ott-discover.test.js test/extractors/ontivi.test.js test/extractors/mako.test.js",
+    "test": "node --test test/extractors/suitable.test.js test/extractors/list.test.js test/extractors/kaltura-ott.test.js test/extractors/kaltura-ott-discover.test.js test/extractors/ontivi.test.js test/extractors/mako.test.js test/extractors/famelack.test.js",
     "test:live": "YTDL_LIVE_TEST=1 node --test test/extractors/smoke-live.test.js",
     "web": "node scripts/ytdl-web.js",
     "prettier": "prettier --write \"**/*.{js,json,yml,md,ts,css,html}\"",

@@ -9,7 +9,7 @@ import {
   parseExtractBody,
   runExtract,
 } from "./extract";
-import { parseListBody, runList } from "./list";
+import { parseListBody, runList, runListCategories } from "./list";
 import { parseDiscoverKalturaOttBody, runDiscoverKalturaOtt } from "./discover";
 
 const MIME: Record<string, string> = {
@@ -187,6 +187,17 @@ export function createWebServer(options: WebServerOptions = {}): http.Server {
         const raw = await readBody(req);
         const parsed = parseExtractBody(raw);
         const result = await runExtract(parsed);
+        sendJson(res, result.status, result.body);
+        return;
+      }
+
+      if ((pathname === "/api/v1/list-categories" || pathname === "/api/list-categories") && req.method === "POST") {
+        if (!(pathname === "/api/list-categories" && allowLab) && !authToken) {
+          unauthorized(res);
+          return;
+        }
+        const parsed = parseListBody(await readBody(req));
+        const result = await runListCategories(parsed);
         sendJson(res, result.status, result.body);
         return;
       }

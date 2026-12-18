@@ -35,6 +35,27 @@ export class YoutubeDL {
     });
   }
 
+  /** Replace or clear the instance's Cookie header / jar at runtime. */
+  setCookie(cookie?: string, domain = "https://www.youtube.com"): void {
+    const jar = this.params.agent?.jar;
+    if (jar) jar.removeAllCookiesSync();
+    if (!cookie || !cookie.trim()) {
+      if (this.params.headers) {
+        delete this.params.headers.Cookie;
+        delete this.params.headers.cookie;
+      }
+      return;
+    }
+    const trimmed = cookie.trim();
+    if (jar) {
+      for (const pair of trimmed.split(/;\s*/)) {
+        if (!pair || !pair.includes("=")) continue;
+        jar.setCookieSync(pair, domain);
+      }
+    }
+    this.params.headers = { ...(this.params.headers || {}), Cookie: trimmed };
+  }
+
   get extractors() {
     return listExtractors();
   }
@@ -108,9 +129,9 @@ export class YoutubeDL {
       throw new Error(`Service "${site}" does not support listing categories`);
     }
     const lister = new IE(this.params, this.request) as unknown as {
-      listCategories: (target: string, opts: ListCategoriesOptions) => Promise<CategoryListResult>;
+      listCategories: (target: string | undefined, opts: ListCategoriesOptions) => Promise<CategoryListResult>;
     };
-    const target = url?.trim() || "https://www.youporn.com/";
+    const target = url?.trim() || undefined;
     return lister.listCategories(target, options);
   }
 

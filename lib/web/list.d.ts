@@ -60,4 +60,21 @@ export declare function listMetaForDocs(): {
     path: string;
     auth: boolean;
 };
+export declare function runListCategories(parsed: ListRequest): Promise<{
+    status: 400;
+    body: {
+        error: string;
+    };
+} | {
+    status: 200;
+    body: {
+        count: number;
+        extractor: string;
+        webpage_url: string;
+        entries: import("../extractor/_shared/page-links").CategoryListEntry[];
+        ok: boolean;
+        elapsedMs: number;
+        error?: undefined;
+    };
+}>;
 //# sourceMappingURL=list.d.ts.map

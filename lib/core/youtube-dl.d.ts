@@ -9,6 +9,8 @@ export declare class YoutubeDL {
     readonly params: YoutubeDLParams;
     readonly request: RequestClient;
     constructor(params?: YoutubeDLParams);
+    /** Replace or clear the instance's Cookie header / jar at runtime. */
+    setCookie(cookie?: string, domain?: string): void;
     get extractors(): import("./info-extractor").InfoExtractorConstructor[];
     static listSites(): ExtractorInfo[];
     static capabilities(): {

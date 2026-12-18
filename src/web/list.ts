@@ -125,3 +125,29 @@ export async function runList(parsed: ListRequest) {
 export function listMetaForDocs(): { method: string; path: string; auth: boolean } {
   return { method: "POST", path: "/api/v1/list", auth: true };
 }
+
+export async function runListCategories(parsed: ListRequest) {
+  const site = parsed.site || parsed.service;
+  if (!site) {
+    return { status: 400 as const, body: { error: "service is required for category listing" } };
+  }
+  const IE = findExtractorByName(site);
+  if (!IE) {
+    return { status: 400 as const, body: { error: `Unknown site: ${site}` } };
+  }
+  if (typeof (IE.prototype as { listCategories?: unknown }).listCategories !== "function") {
+    return { status: 400 as const, body: { error: `Service "${site}" does not support listing categories` } };
+  }
+
+  const started = Date.now();
+  const ydl = new YoutubeDL({ ...parsed, site, service: site });
+  try {
+    const result = await ydl.listCategories(parsed.url, { limit: parsed.limit });
+    return {
+      status: 200 as const,
+      body: { ok: true, elapsedMs: Date.now() - started, ...result, count: result.entries.length },
+    };
+  } finally {
+    await ydl.close();
+  }
+}

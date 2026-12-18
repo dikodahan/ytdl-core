@@ -31,7 +31,7 @@ export interface InnertubeClient {
 }
 export declare const INNERTUBE_CLIENTS: Record<string, InnertubeClient>;
 /** Clients that tend to return progressive muxed URLs VLC can open directly */
-export declare const DEFAULT_CLIENTS: readonly ["mweb", "android"];
+export declare const DEFAULT_CLIENTS: readonly ["mweb", "android", "web_music"];
 export declare const DEFAULT_JSLESS_CLIENTS: readonly ["android"];
 export declare const DEFAULT_AUTHED_CLIENTS: readonly ["tv_downgraded", "mweb"];
 export declare const DEFAULT_PREMIUM_CLIENTS: readonly ["tv_downgraded", "web_creator"];
